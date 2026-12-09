@@ -19,19 +19,25 @@ jobs:
       image: devkitpro/devkitarm
 
     steps:
-      - name: Download source code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check project files
+      - name: Verify files
         run: |
+          echo "Checking project structure"
           pwd
           ls -la
+          ls -la source
           test -f Makefile
+          test -f source/main.c
 
       - name: Compile game
-        run: make -j$(nproc --all)
+        run: make -j$(nproc)
 
-      - name: Upload compiled game
+      - name: Find output
+        run: find . -name "*.3dsx" -type f
+
+      - name: Upload 3DSX
         uses: actions/upload-artifact@v4
         with:
           name: BlockBlast-3ds
