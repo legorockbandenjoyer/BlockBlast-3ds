@@ -1,36 +1,76 @@
 
-name: Build Block Blast 3DS
+.SUFFIXES:
 
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
+ifeq ($(strip $(DEVKITARM)),)
+$(error "Please set DEVKITARM in your environment")
+endif
 
-permissions:
-  contents: read
+TOPDIR ?= $(CURDIR)
 
-jobs:
-  build:
-    name: Compile 3DSX
-    runs-on: ubuntu-latest
+include $(DEVKITARM)/3ds_rules
 
-    container:
-      image: devkitpro/devkitarm
-      options: --user 1001
+TARGET := BlockBlast-3ds
+BUILD := build
+SOURCES := source
+INCLUDES := include
 
-    steps:
-      - name: Download source code
-        uses: actions/checkout@v4
+NO_SMDH := 1
 
-      - name: Compile game
-        run: make -j$(nproc --all)
+ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
-      - name: Upload compiled game
-        uses: actions/upload-artifact@v4
-        with:
-          name: BlockBlast-3ds
-          path: |
-            BlockBlast-3ds.3dsx
-            BlockBlast-3ds.smdh
-          if-no-files-found: error
+CFLAGS := -g -Wall -O2 -mword-relocations \
+          -ffunction-sections $(ARCH) -D__3DS__
+
+CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
+
+ASFLAGS := -g $(ARCH)
+
+LDFLAGS := -specs=3dsx.specs -g $(ARCH)
+
+LIBS := -lcitro2d -lcitro3d -lctru -lm
+
+LIBDIRS := $(CTRULIB) $(PORTLIBS)
+
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+
+export OUTPUT := $(CURDIR)/$(TARGET)
+export TOPDIR := $(CURDIR)
+export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
+export DEPSDIR := $(CURDIR)/$(BUILD)
+
+CFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+SFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
+
+export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+export OFILES := $(OFILES_SOURCES)
+
+export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+                  $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
+                  -I$(CURDIR)/$(BUILD)
+
+export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
+export _3DSXDEPS :=
+
+.PHONY: all clean
+
+all: $(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+$(BUILD):
+	@mkdir -p $@
+
+clean:
+	@echo Cleaning...
+	@rm -rf $(BUILD) $(TARGET).3dsx $(TARGET).elf
+
+else
+
+$(OUTPUT).3dsx: $(OUTPUT).elf
+
+$(OUTPUT).elf: $(OFILES)
+
+-include $(DEPSDIR)/*.d
+
+endif
